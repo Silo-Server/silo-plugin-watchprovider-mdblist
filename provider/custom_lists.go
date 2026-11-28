@@ -29,13 +29,13 @@ const (
 // ListCustomLists returns the account's own lists and the lists it liked,
 // each once. Twin lists, a movie list and a show list that share one
 // address, become one entry.
-func (s *Server) ListCustomLists(ctx context.Context, req *pluginv1.WatchSyncListCustomListsRequest) (*pluginv1.WatchSyncListCustomListsResponse, error) {
+func (s *Server) ListCustomLists(ctx context.Context, req *pluginv1.WatchSyncCustomListServiceListCustomListsRequest) (*pluginv1.WatchSyncCustomListServiceListCustomListsResponse, error) {
 	client, fault := s.authenticatedClient(req.GetContext())
 	if fault != nil {
-		return &pluginv1.WatchSyncListCustomListsResponse{Fault: fault}, nil
+		return &pluginv1.WatchSyncCustomListServiceListCustomListsResponse{Fault: fault}, nil
 	}
 	lists, fault := client.customLists(ctx)
-	return &pluginv1.WatchSyncListCustomListsResponse{Lists: lists, Fault: fault}, nil
+	return &pluginv1.WatchSyncCustomListServiceListCustomListsResponse{Lists: lists, Fault: fault}, nil
 }
 
 func (c *apiClient) customLists(ctx context.Context) ([]*pluginv1.WatchSyncCustomList, *pluginv1.WatchSyncFault) {
@@ -151,7 +151,7 @@ func listMediaTypes(mediatype string) []pluginv1.WatchSyncMediaType {
 // ListCustomListItems returns one MDBList page of the list at list_url. An
 // address can stand for twin lists; their pages follow one another, and each
 // item keeps its rank in its own list for Silo to sort by.
-func (s *Server) ListCustomListItems(ctx context.Context, req *pluginv1.WatchSyncListCustomListItemsRequest) (*pluginv1.WatchSyncListCustomListItemsResponse, error) {
+func (s *Server) ListCustomListItems(ctx context.Context, req *pluginv1.WatchSyncCustomListServiceListCustomListItemsRequest) (*pluginv1.WatchSyncCustomListServiceListCustomListItemsResponse, error) {
 	client, fault := s.authenticatedClient(req.GetContext())
 	if fault != nil {
 		return itemsFault(fault), nil
@@ -177,8 +177,14 @@ func (s *Server) ListCustomListItems(ctx context.Context, req *pluginv1.WatchSyn
 	return client.customListPage(ctx, token, int(req.GetMaxItems())), nil
 }
 
-func itemsFault(fault *pluginv1.WatchSyncFault) *pluginv1.WatchSyncListCustomListItemsResponse {
-	return &pluginv1.WatchSyncListCustomListItemsResponse{Fault: fault}
+func itemsFault(fault *pluginv1.WatchSyncFault) *pluginv1.WatchSyncCustomListServiceListCustomListItemsResponse {
+	return &pluginv1.WatchSyncCustomListServiceListCustomListItemsResponse{Fault: fault}
+}
+
+// isListID reports whether segment is a list ID: a positive decimal number.
+func isListID(segment string) bool {
+	id, err := strconv.Atoi(segment)
+	return err == nil && id > 0 && strings.Trim(segment, "0123456789") == ""
 }
 
 // listRef is a list address: a user and slug, or a list ID.
@@ -200,15 +206,18 @@ func parseListURL(raw string) (listRef, bool) {
 	if host := strings.ToLower(parsed.Hostname()); host != "mdblist.com" && host != "www.mdblist.com" {
 		return listRef{}, false
 	}
-	path := strings.TrimRight(parsed.Path, "/")
-	if trimmed, ok := strings.CutSuffix(path, "/json"); ok {
-		path = strings.TrimRight(trimmed, "/")
-	}
-	rest, ok := strings.CutPrefix(path, "/lists/")
+	rest, ok := strings.CutPrefix(strings.TrimRight(parsed.Path, "/"), "/lists/")
 	if !ok {
 		return listRef{}, false
 	}
 	segments := strings.Split(rest, "/")
+	// A trailing "json" is the feed suffix only after a whole list address,
+	// so a list whose slug is "json" keeps it.
+	if n := len(segments); n == 3 || n == 2 && isListID(segments[0]) {
+		if segments[n-1] == "json" {
+			segments = segments[:n-1]
+		}
+	}
 	for _, segment := range segments {
 		if segment == "" || segment == "." || segment == ".." {
 			return listRef{}, false
@@ -216,10 +225,10 @@ func parseListURL(raw string) (listRef, bool) {
 	}
 	switch len(segments) {
 	case 1:
-		id, err := strconv.Atoi(segments[0])
-		if err != nil || id <= 0 || strings.Trim(segments[0], "0123456789") != "" {
+		if !isListID(segments[0]) {
 			return listRef{}, false
 		}
+		id, _ := strconv.Atoi(segments[0])
 		return listRef{id: id}, true
 	case 2:
 		// MDBList's API serves a user's list of lists at /lists/user/{name},
@@ -261,7 +270,7 @@ func (c *apiClient) resolveList(ctx context.Context, ref listRef) ([]int, *plugi
 // customListPage reads the next page of the list at token.Index. A list ends
 // at its last page, or once maxItems of its items were read when maxItems is
 // set; the token then moves to the next twin.
-func (c *apiClient) customListPage(ctx context.Context, token pageToken, maxItems int) *pluginv1.WatchSyncListCustomListItemsResponse {
+func (c *apiClient) customListPage(ctx context.Context, token pageToken, maxItems int) *pluginv1.WatchSyncCustomListServiceListCustomListItemsResponse {
 	state := token.state()
 	var extra url.Values
 	if maxItems > 0 {
@@ -278,7 +287,7 @@ func (c *apiClient) customListPage(ctx context.Context, token pageToken, maxItem
 	if !emptyJSONValue(payload.Error) {
 		return itemsFault(permissionDeniedFault(listDeniedMessage))
 	}
-	response := &pluginv1.WatchSyncListCustomListItemsResponse{Items: customListItems(payload, token.Read)}
+	response := &pluginv1.WatchSyncCustomListServiceListCustomListItemsResponse{Items: customListItems(payload, token.Read)}
 	token.Read += len(payload.Movies) + len(payload.Shows)
 	if done || (maxItems > 0 && token.Read >= maxItems) {
 		if token.Index+1 >= len(token.Lists) {

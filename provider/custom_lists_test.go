@@ -36,9 +36,9 @@ func (l *requestLog) assert(t *testing.T, want ...string) {
 	}
 }
 
-func listCustomLists(t *testing.T, s *Server) *pluginv1.WatchSyncListCustomListsResponse {
+func listCustomLists(t *testing.T, s *Server) *pluginv1.WatchSyncCustomListServiceListCustomListsResponse {
 	t.Helper()
-	response, err := s.ListCustomLists(context.Background(), &pluginv1.WatchSyncListCustomListsRequest{Context: authContext(testKey)})
+	response, err := s.ListCustomLists(context.Background(), &pluginv1.WatchSyncCustomListServiceListCustomListsRequest{Context: authContext(testKey)})
 	if err != nil {
 		t.Fatalf("ListCustomLists: %v", err)
 	}
@@ -132,6 +132,8 @@ func TestParseListURL(t *testing.T) {
 		{" https://mdblist.com/lists/Alice%20B/weekend ", listRef{user: "Alice B", slug: "weekend"}, true},
 		{"https://mdblist.com/lists/4242", listRef{id: 4242}, true},
 		{"https://mdblist.com/lists/4242/json", listRef{id: 4242}, true},
+		{"https://mdblist.com/lists/alice/json", listRef{user: "alice", slug: "json"}, true},
+		{"https://mdblist.com/lists/alice/json/json", listRef{user: "alice", slug: "json"}, true},
 		{"https://mdblist.com/lists/alice/external/77", listRef{}, false},
 		{"https://mdblist.com/lists/user/alice", listRef{}, false},
 		{"https://mdblist.com/lists/alice", listRef{}, false},
@@ -169,7 +171,7 @@ func listItemsAll(t *testing.T, s *Server, listURL string, maxItems int32) items
 	var result itemsTraversal
 	token := ""
 	for {
-		response, err := s.ListCustomListItems(context.Background(), &pluginv1.WatchSyncListCustomListItemsRequest{
+		response, err := s.ListCustomListItems(context.Background(), &pluginv1.WatchSyncCustomListServiceListCustomListItemsRequest{
 			Context: authContext(testKey), ListUrl: listURL, PageToken: token, MaxItems: maxItems,
 		})
 		if err != nil {
@@ -352,7 +354,7 @@ func TestListCustomListItemsFaults(t *testing.T) {
 			if listURL == "" {
 				listURL = "https://mdblist.com/lists/alice/weekend"
 			}
-			response, err := s.ListCustomListItems(context.Background(), &pluginv1.WatchSyncListCustomListItemsRequest{
+			response, err := s.ListCustomListItems(context.Background(), &pluginv1.WatchSyncCustomListServiceListCustomListItemsRequest{
 				Context: authContext(testKey), ListUrl: listURL, PageToken: tc.pageToken,
 			})
 			if err != nil {
