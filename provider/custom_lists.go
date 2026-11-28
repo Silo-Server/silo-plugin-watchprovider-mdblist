@@ -39,11 +39,12 @@ func (s *Server) ListCustomLists(ctx context.Context, req *pluginv1.WatchSyncCus
 }
 
 func (c *apiClient) customLists(ctx context.Context) ([]*pluginv1.WatchSyncCustomList, *pluginv1.WatchSyncFault) {
-	var own, liked []mdblistUserList
+	var own []mdblistUserList
 	if err := c.get(ctx, "/lists/user", nil, &own); err != nil {
 		return nil, faultFor(err)
 	}
-	if err := c.get(ctx, "/lists/user/liked", nil, &liked); err != nil {
+	liked, err := c.likedLists(ctx)
+	if err != nil {
 		if !likedListsUnavailable(err) {
 			return nil, faultFor(err)
 		}
@@ -69,9 +70,40 @@ func (c *apiClient) customLists(ctx context.Context) ([]*pluginv1.WatchSyncCusto
 	return set.lists, nil
 }
 
+// likedListsPageSize and maxLikedListPages bound the liked-list read.
+const (
+	likedListsPageSize = 100
+	maxLikedListPages  = 50
+)
+
+// likedLists reads every page of the lists the account liked. MDBList
+// serves them at /lists/liked as {"lists": [...], "pagination": {...}},
+// paged with limit and offset; /lists/user/liked would be the lists of a
+// user named "liked".
+func (c *apiClient) likedLists(ctx context.Context) ([]mdblistUserList, error) {
+	var liked []mdblistUserList
+	for page := 0; page < maxLikedListPages; page++ {
+		var answer struct {
+			Lists      []mdblistUserList `json:"lists"`
+			Pagination *struct {
+				HasMore bool `json:"has_more"`
+			} `json:"pagination"`
+		}
+		query := url.Values{"limit": {strconv.Itoa(likedListsPageSize)}, "offset": {strconv.Itoa(len(liked))}}
+		if err := c.get(ctx, "/lists/liked", query, &answer); err != nil {
+			return nil, err
+		}
+		liked = append(liked, answer.Lists...)
+		if len(answer.Lists) == 0 || answer.Pagination == nil || !answer.Pagination.HasMore {
+			break
+		}
+	}
+	return liked, nil
+}
+
 // likedListsUnavailable reports whether a liked-lists read failed in a way
 // that leaves the account's own lists worth returning. MDBList does not
-// document /lists/user/liked, so a refusal or an unexpected shape there
+// document /lists/liked, so a refusal or an unexpected shape there
 // means no liked lists rather than a failed call. The own-lists read just
 // accepted the key, and a rate limit or outage still fails the call.
 func likedListsUnavailable(err error) bool {

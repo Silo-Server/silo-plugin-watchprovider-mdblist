@@ -56,13 +56,19 @@ func TestListCustomListsMergesTwinsAndLikedLists(t *testing.T) {
 				{"id":2,"user_name":null,"name":"Weekend","slug":"weekend","mediatype":"show","items":5,"type":"dynamic","dynamic":true,"private":false},
 				{"id":3,"user_name":"alice","name":"Mixed","slug":"mixed","mediatype":null,"items":7,"type":"static"}
 			]`)
-		case "/lists/user/liked":
-			writeJSON(w, `[
-				{"id":3,"user_name":"alice","name":"Mixed","slug":"mixed","mediatype":null,"items":7},
-				{"id":9,"user_name":"bob","name":"Top Horror","slug":"top-horror","mediatype":"movie","items":100,"type":"dynamic","dynamic":true},
+		case "/lists/liked":
+			// Paged with limit and offset: the last two arrive on the next page.
+			if r.URL.Query().Get("offset") == "0" {
+				writeJSON(w, `{"lists":[
+					{"id":3,"user_name":"alice","name":"Mixed","slug":"mixed","mediatype":null,"items":7},
+					{"id":9,"user_name":"bob","name":"Top Horror","slug":"top-horror","mediatype":"movie","items":100,"type":"dynamic","dynamic":true}
+				],"pagination":{"has_more":true}}`)
+				return
+			}
+			writeJSON(w, `{"lists":[
 				{"id":10,"user_name":"bob","name":"Imported","slug":"imported","type":"external","items":4},
 				{"id":11,"user_name":"","name":"Nameless","slug":"nameless","mediatype":"movie","items":1}
-			]`)
+			],"pagination":{"has_more":false}}`)
 		case "/user":
 			writeJSON(w, `{"user_id":7,"username":"alice"}`)
 		default:
@@ -96,16 +102,16 @@ func TestListCustomListsMergesTwinsAndLikedLists(t *testing.T) {
 			t.Errorf("list %d = %v, want %v", index, list, want[index])
 		}
 	}
-	log.assert(t, "/lists/user", "/lists/user/liked", "/user")
+	log.assert(t, "/lists/user", "/lists/liked?limit=100&offset=0", "/lists/liked?limit=100&offset=2", "/user")
 }
 
-// MDBList doesn't document /lists/user/liked, so losing it keeps the
+// MDBList doesn't document /lists/liked, so losing it keeps the
 // account's own lists, and /user is read only for a list without a user name.
 func TestListCustomListsWithoutLikedListsOrUserLookup(t *testing.T) {
 	var log requestLog
 	s := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
 		log.record(r)
-		if r.URL.Path == "/lists/user/liked" {
+		if r.URL.Path == "/lists/liked" {
 			w.WriteHeader(http.StatusNotFound)
 			return
 		}
@@ -116,7 +122,7 @@ func TestListCustomListsWithoutLikedListsOrUserLookup(t *testing.T) {
 		response.GetLists()[0].GetUrl() != "https://mdblist.com/lists/alice/weekend" {
 		t.Fatalf("response = %v, want the account's own list", response)
 	}
-	log.assert(t, "/lists/user", "/lists/user/liked")
+	log.assert(t, "/lists/user", "/lists/liked?limit=100&offset=0")
 }
 
 func TestParseListURL(t *testing.T) {
